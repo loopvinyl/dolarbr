@@ -199,9 +199,11 @@ Ideal: próximo de zero.
 
 ---
 
-**💡 Regra de ouro:** o número central (R$ 5,55) é **ruído**. A **banda** é a
-informação útil. Em decisão financeira, pergunte "qual o pior caso razoável?",
-não "qual o valor exato?".
+**💡 Regra de ouro:** o número central (R$ 5,55) mostra a **direção esperada**
+— hoje, estabilidade. Mas a **precisão** dele é ilusória: o dólar pode estar em
+qualquer ponto da banda. Para decisão financeira, use a faixa: **pior caso
+razoável** (IC95 inferior) para planejar, **melhor caso** (IC95 superior) para
+otimismo, e o **centro** apenas como referência de direção.
 """
 
 # ============================================================
