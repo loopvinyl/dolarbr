@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 # ============================================================
-# USD/BRL Forecast v8 — Backtest Automático
+# USD/BRL Forecast v8.1 — Backtest Automático + Explicações
 # Zero upload. Zero download. Calibração reconstruída.
 # ============================================================
 st.set_page_config(
@@ -41,7 +41,7 @@ def fetch_ptax(days_back=3650):
         return pd.DataFrame()
 
 # ============================================================
-# 2) Modelo (idêntico ao v7.4)
+# 2) Modelo
 # ============================================================
 def compute_vols(df):
     ret = df["ret"].values
@@ -93,7 +93,7 @@ def project(last_price, last_date, sigma, n=10):
     })
 
 # ============================================================
-# 3) Backtest automático (cache 1h, invalida com novo PTAX)
+# 3) Backtest automático
 # ============================================================
 def _backtest(df, n_days=60):
     results = []
@@ -136,7 +136,76 @@ def run_backtest(last_date_str, n_days=60):
     return _backtest(df, n_days)
 
 # ============================================================
-# 4) Layout principal
+# 4) Textos explicativos (glossário)
+# ============================================================
+GLOSSARIO = """
+### 📖 Como ler este app (em 1 minuto)
+
+**O que o app faz:** mostra uma previsão do dólar para os próximos 10 dias úteis
+e **audita se o modelo acerta**. Não é bola de cristal — é uma **régua de incerteza**.
+
+---
+
+**🎯 Projeção D+10**
+O valor **central** (ex.: R$ 5,55) é apenas o ponto de partida — o modelo assume
+que o dólar de amanhã é parecido com o de hoje. O que importa é a **banda**:
+- **IC95:** em 95% dos cenários, o dólar ficará dentro dessa faixa.
+- **IC68:** em 68% dos cenários (mais apertado, mais provável).
+
+Se a banda parece **larga**, é porque o mercado está volátil. Se **estreita**, é
+porque está calmo. A banda **é** o produto deste app.
+
+---
+
+**🌡️ Regime** — resume o "humor" do mercado nos últimos 20 dias:
+
+| Regime | O que significa |
+|---|---|
+| **CALMO** | Dias com variação < 0,8%. Mercado estável, bandas estreitas. |
+| **NORMAL** | Dias entre 0,8% e 1,8%. Comportamento típico. |
+| **TENSO** | 2+ dias com variação > 1,8% em 5 dias. Bandas largas, risco elevado. |
+| **EXTREMO** | Algum dia com variação > 3%. Crise ou evento grave. Bandas muito largas. |
+
+**σ20/σ252** (ao lado do Regime) = volatilidade dos últimos 20 dias ÷ volatilidade
+do último ano. Se **> 1,3**, o mercado está mais agitado que o normal.
+
+---
+
+**🎚️ Cenário (A / B / C)** — qual volatilidade o modelo usa para desenhar a banda:
+
+| Cenário | Quando é escolhido | Efeito |
+|---|---|---|
+| **A (calmo)** | 3+ dias calmos seguidos, nenhum tenso | Banda **estreita** (otimista) |
+| **B (tenso)** | 2+ dias tensos/extremos em 5 dias | Banda **larga** (conservador) |
+| **C (híbrido)** | Sem sinal claro | Banda **média** (equilíbrio) |
+
+O app **escolhe sozinho**. Não há botão para mudar.
+
+---
+
+**📊 Cobertura IC95 (na aba Calibração)**
+De cada 100 previsões que o app fez no passado, **quantas o valor real caiu
+dentro do IC95?**
+
+- **≈ 95%** → modelo calibrado. A banda reflete o risco real. ✅
+- **> 95%** → modelo conservador. A banda é larga demais. ⚠️
+- **< 90%** → modelo otimista. A banda é estreita demais — **cuidado**. 🚨
+
+**MAE** (Erro Absoluto Médio) = em média, quanto o modelo errou em reais.
+Quanto menor, melhor.
+
+**Viés** = o modelo sistematicamente subestima (>0) ou superestima (<0) o dólar.
+Ideal: próximo de zero.
+
+---
+
+**💡 Regra de ouro:** o número central (R$ 5,55) é **ruído**. A **banda** é a
+informação útil. Em decisão financeira, pergunte "qual o pior caso razoável?",
+não "qual o valor exato?".
+"""
+
+# ============================================================
+# 5) Layout principal
 # ============================================================
 df = fetch_ptax()
 if df.empty:
@@ -165,15 +234,32 @@ with c1:
         value=f"R$ {d10['Ponto']:.4f}",
         delta=f"IC95: R$ {d10['Lo95']:.4f} – {d10['Hi95']:.4f}",
         delta_color="off",
+        help="Valor central (ruído) + banda de 95% de confiança. "
+             "A banda é o que importa — em 95% dos cenários o dólar cairá "
+             "dentro dela.",
     )
 with c2:
-    st.metric("Cenário", cen, help=motivo)
+    st.metric(
+        "Cenário", cen,
+        help=f"Volatilidade escolhida pelo modelo. Motivo: {motivo}. "
+             f"A = calmo (banda estreita), B = tenso (banda larga), "
+             f"C = híbrido (equilíbrio).",
+    )
     st.caption(f"vol {vol_rec*100:.3f}%/dia")
 with c3:
     regime_label = ("TENSO" if tensos_5 >= 2
                     else ("CALMO" if calmos >= 3 else "NORMAL"))
-    st.metric("Regime", regime_label)
+    st.metric(
+        "Regime", regime_label,
+        help="CALMO: dias < 0,8%. NORMAL: dias 0,8–1,8%. "
+             "TENSO: 2+ dias > 1,8% em 5. EXTREMO: algum dia > 3%. "
+             "Resume o 'humor' do mercado nos últimos 20 dias.",
+    )
     st.caption(f"σ20/σ252 = {ratio:.2f}")
+
+# ---------- Glossário expansível ----------
+with st.expander("❓ O que significa cada coisa? (clique para expandir)", expanded=False):
+    st.markdown(GLOSSARIO)
 
 st.divider()
 
@@ -185,6 +271,12 @@ t1, t2, t3, t4 = st.tabs(
 # TAB 1 — Projeção
 # ============================================================
 with t1:
+    st.markdown("**Como ler o gráfico:** a linha preta é o PTAX dos últimos 90 dias. "
+                "A linha azul tracejada é o valor central da projeção (que assume "
+                "que o dólar de amanhã = hoje). As faixas sombreadas são as bandas "
+                "de 68% (mais escura) e 95% (mais clara). **A faixa é a previsão — "
+                "o ponto é ruído.**")
+
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=proj["Data"], y=proj["Hi95"], mode="lines",
                              line=dict(width=0), showlegend=False, hoverinfo="skip"))
@@ -207,6 +299,10 @@ with t1:
                       legend=dict(orientation="h", yanchor="bottom", y=1.02))
     st.plotly_chart(fig, use_container_width=True)
 
+    st.caption("**IC68** = faixa provável em 68% dos cenários (mais estreita, mais "
+               "certa). **IC95** = faixa provável em 95% dos cenários (mais larga, "
+               "mais conservadora). Use IC95 para planejar, IC68 para expectativa.")
+
     tbl = proj.copy()
     tbl["Data"] = tbl["Data"].dt.strftime("%d/%m/%Y")
     tbl = tbl.rename(columns={"Ponto": "Ponto(R$)", "Lo68": "IC68 inf",
@@ -218,15 +314,19 @@ with t1:
         use_container_width=True, hide_index=True)
 
 # ============================================================
-# TAB 2 — Calibração (backtest automático)
+# TAB 2 — Calibração
 # ============================================================
 with t2:
+    st.markdown("**O que esta aba faz:** o app *volta no tempo* e refaz a previsão "
+                "como se estivesse no dia 1, depois no dia 2, depois no dia 3... "
+                "e compara cada previsão com o que o dólar **de fato fez**. Se as "
+                "bandas estiverem calibradas, o IC95 deve acertar ~95% das vezes.")
+
     bt = run_backtest(str(last_date.date()), n_days=60)
 
     if bt.empty:
         st.warning("Backtest indisponível — histórico insuficiente.")
     else:
-        # ---- KPIs ----
         cov95 = bt["in95"].mean()
         cov68 = bt["in68"].mean()
         mae   = bt["abs_err"].mean()
@@ -235,32 +335,40 @@ with t2:
 
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Cobertura IC95", f"{cov95*100:.1f}%",
-                  help=f"Alvo: 95% · {len(bt)} obs")
+                  help=f"Em {len(bt)} previsões feitas nos últimos 60 dias, "
+                       f"{cov95*100:.1f}% caíram dentro do IC95. Alvo: 95%.")
         k2.metric("Cobertura IC68", f"{cov68*100:.1f}%",
-                  help=f"Alvo: 68% · {len(bt)} obs")
+                  help=f"Alvo: 68%. Se estiver muito acima, a banda IC68 é "
+                       f"conservadora demais.")
         k3.metric("MAE", f"R$ {mae:.4f}",
-                  help=f"{mae_pct:.2f}% do preço")
+                  help=f"Erro Absoluto Médio = quanto o modelo errou em reais, "
+                       f"em média. Equivale a {mae_pct:.2f}% do preço do dólar.")
         k4.metric("Viés", f"{bias*100:+.3f}%",
-                  help="real − previsto; >0 = subestima queda")
+                  help="Real − Previsto. Se > 0, o modelo subestima quedas "
+                       "(prevê mais alto do que acontece). Se < 0, superestima. "
+                       "Ideal: ≈ 0.")
 
-        # ---- Veredicto ----
         if cov95 >= 0.90:
-            st.success(f"✅ Modelo **calibrado**. Cobertura IC95 = {cov95*100:.1f}% "
+            st.success(f"✅ **Modelo calibrado.** Cobertura IC95 = {cov95*100:.1f}% "
                        f"(alvo 95%). As bandas refletem o risco real.")
         elif cov95 >= 0.80:
-            st.warning(f"⚠️ Modelo **ligeiramente otimista**. Cobertura IC95 = "
-                       f"{cov95*100:.1f}% < 95%. Considere alargar a banda "
-                       f"em ~{(0.95-cov95)*100:.0f}pp.")
+            st.warning(f"⚠️ **Modelo ligeiramente otimista.** Cobertura IC95 = "
+                       f"{cov95*100:.1f}% < 95%. O dólar saiu da banda mais vezes "
+                       f"do que deveria. Em decisão financeira, considere ampliar "
+                       f"a banda em ~{(0.95-cov95)*100:.0f}pp.")
         else:
-            st.error(f"🚨 Modelo **otimista**. Cobertura IC95 = {cov95*100:.1f}% "
-                     f"muito abaixo de 95%. Regime mudou ou modelo inadequado.")
+            st.error(f"🚨 **Modelo otimista.** Cobertura IC95 = {cov95*100:.1f}% "
+                     f"muito abaixo de 95%. A banda é estreita demais — o regime "
+                     f"mudou ou o modelo está inadequado. Não confie na banda "
+                     f"atual sem ajuste.")
 
         st.divider()
 
-        # ---- Por horizonte ----
         col_h, col_s = st.columns(2)
         with col_h:
             st.subheader("Por horizonte")
+            st.caption("D+1 = amanhã. D+10 = 10 dias úteis à frente. "
+                       "Quanto mais longe, mais difícil acertar.")
             by_h = bt.groupby("horizon").agg(
                 n=("in95", "size"),
                 cov95=("in95", "mean"),
@@ -272,6 +380,8 @@ with t2:
 
         with col_s:
             st.subheader("Por cenário")
+            st.caption("Mostra se A, B ou C erram mais. Se B (tenso) acerta "
+                       "muito, o modelo identifica bem os regimes.")
             by_s = bt.groupby("scenario").agg(
                 n=("in95", "size"),
                 cov95=("in95", "mean"),
@@ -282,8 +392,11 @@ with t2:
 
         st.divider()
 
-        # ---- Scatter previsto vs real ----
         st.subheader("Previsto × Realizado")
+        st.caption("Cada ponto é uma previsão. **Azul** = o valor real caiu dentro "
+                   "do IC95 (acerto). **Vermelho** = caiu fora (erro). A linha "
+                   "tracejada é a 'identidade' (previsto = realizado). Quanto mais "
+                   "próximo da linha, melhor.")
         fig2 = go.Figure()
         for mask, color, name in [
             (bt["in95"], "rgba(33,150,243,0.5)", "Dentro IC95"),
@@ -304,8 +417,11 @@ with t2:
             legend=dict(orientation="h", yanchor="bottom", y=1.02))
         st.plotly_chart(fig2, use_container_width=True)
 
-        # ---- Cobertura rolling ----
-        st.subheader("Cobertura acumulada ao longo do tempo (D+10)")
+        st.subheader("Cobertura acumulada (D+10)")
+        st.caption("Como a cobertura IC95 foi evoluindo ao longo do tempo. "
+                   "Se a linha fica **acima de 95%**, o modelo é conservador. "
+                   "Se fica **abaixo**, é otimista. **Estável perto de 95%** = "
+                   "calibrado.")
         bt10 = bt[bt["horizon"] == 10].sort_values("target_date").copy()
         if len(bt10) > 2:
             bt10["cov_roll"] = bt10["in95"].expanding().mean()
@@ -326,15 +442,28 @@ with t2:
 # TAB 3 — Diagnóstico
 # ============================================================
 with t3:
+    st.markdown("**O que esta aba faz:** mostra *por que* o modelo escolheu o "
+                "cenário A, B ou C. É a 'cozinha' do modelo — útil quando você "
+                "quer entender a mudança de regime.")
+
     c1, c2, c3 = st.columns(3)
     c1.metric("Vol A (calmo)", f"{vA*100:.3f}%/dia",
-              help=f"{vA*np.sqrt(252)*100:.1f}% a.a.")
+              help=f"Volatilidade calculada ignorando dias extremos. "
+                   f"Anualizada: {vA*np.sqrt(252)*100:.1f}%. "
+                   f"Usada no cenário A (banda estreita).")
     c2.metric("Vol B (tenso)", f"{vB*100:.3f}%/dia",
-              help=f"{vB*np.sqrt(252)*100:.1f}% a.a.")
+              help=f"Volatilidade EWMA (dá mais peso aos dias recentes). "
+                   f"Anualizada: {vB*np.sqrt(252)*100:.1f}%. "
+                   f"Usada no cenário B (banda larga).")
     c3.metric("Vol C (híbrido)", f"{vC*100:.3f}%/dia",
-              help=f"{vC*np.sqrt(252)*100:.1f}% a.a.")
+              help=f"Média geométrica entre A e B. "
+                   f"Anualizada: {vC*np.sqrt(252)*100:.1f}%. "
+                   f"Usada no cenário C (banda média).")
 
     st.subheader("Últimos 20 dias — classificação de regime")
+    st.caption("Cada linha mostra o PTAX do dia e a variação em relação ao dia "
+               "anterior, classificada por tamanho. **Calmo** < 0,8% · "
+               "**Normal** 0,8–1,8% · **Tenso** 1,8–3,0% · **Extremo** > 3,0%.")
     l20 = last_20.copy()
     l20["|ret|%"] = (l20["ret"].abs() * 100).round(2)
     l20["Data"] = l20.index.strftime("%d/%m/%Y")
@@ -345,29 +474,36 @@ with t3:
         use_container_width=True, hide_index=True,
     )
 
-    st.subheader(f"Regra de decisão → cenário {cen}")
+    st.subheader(f"Por que o cenário recomendado é {cen}?")
     st.markdown(f"""
-- **Calmos consecutivos (fim):** `{calmos}`
-- **Tensos/extremos em 5 dias:** `{tensos_5}`
-- **σ20 / σ252:** `{ratio:.2f}`
-- **Motivo:** {motivo}
+- **Dias calmos consecutivos no fim da amostra:** `{calmos}` 
+  (≥ 3 = sinal de normalização)
+- **Dias tensos/extremos nos últimos 5:** `{tensos_5}` 
+  (≥ 2 = sinal de estresse)
+- **σ20 / σ252 (volatilidade recente ÷ anual):** `{ratio:.2f}` 
+  (> 1,3 = mercado agitado)
+- **Regra aplicada:** {motivo}
 """)
 
 # ============================================================
-# TAB 4 — Histórico (tabela de backtest)
+# TAB 4 — Histórico (backtest)
 # ============================================================
 with t4:
+    st.markdown("**O que esta aba faz:** mostra, dia a dia, **o que o modelo "
+                "previu** e **o que de fato aconteceu**. Reconstruído do histórico "
+                "do BCB — sem precisar guardar arquivo nenhum.")
+
     bt = run_backtest(str(last_date.date()), n_days=60)
     if bt.empty:
         st.info("Backtest indisponível.")
     else:
-        st.subheader("Reconstrução: o que o modelo previu vs. o que aconteceu")
-
         horizonte = st.radio(
             "Horizonte",
             options=[1, 5, 10],
             format_func=lambda h: f"D+{h}",
             horizontal=True,
+            help="D+1 = previsão para o dia seguinte. D+10 = 10 dias úteis "
+                 "à frente.",
         )
 
         bt_h = (bt[bt["horizon"] == horizonte]
@@ -391,8 +527,10 @@ with t4:
         )
 
         st.caption(
-            f"Backtest rodado com {len(bt['run_date'].unique())} janelas de "
-            f"previsão (últimos 60 dias úteis) × 10 horizontes = {len(bt)} obs."
+            f"✅ = o dólar do dia caiu dentro do IC95 previsto. "
+            f"❌ = caiu fora (modelo otimista naquele dia). "
+            f"Backtest: {len(bt['run_date'].unique())} janelas × 10 horizontes "
+            f"= {len(bt)} obs."
         )
 
 # ============================================================
@@ -403,5 +541,5 @@ st.caption(
     "Ponto = ruído. A banda é o que importa. "
     "Não é recomendação financeira. "
     "Fonte: BCB/SGS-1 (PTAX). "
-    "Backtest reconstruído automaticamente a cada carregamento."
+    "Backtest reconstruído automaticamente."
 )
