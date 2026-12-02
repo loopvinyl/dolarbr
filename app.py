@@ -6,7 +6,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 # ============================================================
-# USD/BRL Forecast v8.1 — Backtest Automático + Explicações
+# USD/BRL Forecast v8.2 — Backtest Automático + Explicações
 # Zero upload. Zero download. Calibração reconstruída.
 # ============================================================
 st.set_page_config(
@@ -136,74 +136,117 @@ def run_backtest(last_date_str, n_days=60):
     return _backtest(df, n_days)
 
 # ============================================================
-# 4) Textos explicativos (glossário)
+# 4) Textos explicativos — DINÂMICOS
 # ============================================================
-GLOSSARIO = """
+GLOSSARIO_FIXO = """
 ### 📖 Como ler este app (em 1 minuto)
 
-**O que o app faz:** mostra uma previsão do dólar para os próximos 10 dias úteis
-e **audita se o modelo acerta**. Não é bola de cristal — é uma **régua de incerteza**.
+**O que o app faz:** mostra onde o dólar deve ficar nos próximos 10 dias úteis
+e **confere se o modelo acerta**. Não é bola de cristal — é uma **régua de
+incerteza**.
 
 ---
 
 **🎯 Projeção D+10**
-O valor **central** (ex.: R$ 5,55) é apenas o ponto de partida — o modelo assume
-que o dólar de amanhã é parecido com o de hoje. O que importa é a **banda**:
-- **IC95:** em 95% dos cenários, o dólar ficará dentro dessa faixa.
-- **IC68:** em 68% dos cenários (mais apertado, mais provável).
+O valor central (ex.: R$ 5,55) mostra **a direção esperada**. Mas ele sozinho
+não basta: o dólar pode estar em qualquer ponto da **banda**.
+- **IC95:** em 95% dos cenários, o dólar fica dentro dessa faixa.
+- **IC68:** em 68% dos cenários (mais estreito, mais provável).
 
-Se a banda parece **larga**, é porque o mercado está volátil. Se **estreita**, é
-porque está calmo. A banda **é** o produto deste app.
+A banda **é** o produto deste app.
 
 ---
 
-**🌡️ Regime** — resume o "humor" do mercado nos últimos 20 dias:
+**🌡️ Regime** — o "humor" do mercado nos últimos 20 dias:
 
 | Regime | O que significa |
 |---|---|
-| **CALMO** | Dias com variação < 0,8%. Mercado estável, bandas estreitas. |
+| **CALMO** | Dias com variação < 0,8%. Mercado estável, banda estreita. |
 | **NORMAL** | Dias entre 0,8% e 1,8%. Comportamento típico. |
-| **TENSO** | 2+ dias com variação > 1,8% em 5 dias. Bandas largas, risco elevado. |
-| **EXTREMO** | Algum dia com variação > 3%. Crise ou evento grave. Bandas muito largas. |
+| **TENSO** | 2+ dias com variação > 1,8% em 5 dias. Banda larga, risco elevado. |
+| **EXTREMO** | Algum dia com variação > 3%. Crise. Banda muito larga. |
 
-**σ20/σ252** (ao lado do Regime) = volatilidade dos últimos 20 dias ÷ volatilidade
-do último ano. Se **> 1,3**, o mercado está mais agitado que o normal.
+**σ20/σ252** = volatilidade dos últimos 20 dias ÷ do último ano.
+**> 1,3** = mercado mais agitado que o normal.
 
 ---
 
-**🎚️ Cenário (A / B / C)** — qual volatilidade o modelo usa para desenhar a banda:
+**🎚️ Cenário (A / B / C)** — qual volatilidade o modelo usa na banda:
 
-| Cenário | Quando é escolhido | Efeito |
+| Cenário | Quando | Efeito |
 |---|---|---|
-| **A (calmo)** | 3+ dias calmos seguidos, nenhum tenso | Banda **estreita** (otimista) |
-| **B (tenso)** | 2+ dias tensos/extremos em 5 dias | Banda **larga** (conservador) |
-| **C (híbrido)** | Sem sinal claro | Banda **média** (equilíbrio) |
+| **A** (calmo) | 3+ dias calmos seguidos | Banda **estreita** |
+| **B** (tenso) | 2+ dias tensos em 5 | Banda **larga** (conservador) |
+| **C** (híbrido) | Sem sinal claro | Banda **média** |
 
-O app **escolhe sozinho**. Não há botão para mudar.
-
----
-
-**📊 Cobertura IC95 (na aba Calibração)**
-De cada 100 previsões que o app fez no passado, **quantas o valor real caiu
-dentro do IC95?**
-
-- **≈ 95%** → modelo calibrado. A banda reflete o risco real. ✅
-- **> 95%** → modelo conservador. A banda é larga demais. ⚠️
-- **< 90%** → modelo otimista. A banda é estreita demais — **cuidado**. 🚨
-
-**MAE** (Erro Absoluto Médio) = em média, quanto o modelo errou em reais.
-Quanto menor, melhor.
-
-**Viés** = o modelo sistematicamente subestima (>0) ou superestima (<0) o dólar.
-Ideal: próximo de zero.
+O app escolhe sozinho. Você não precisa fazer nada.
 
 ---
 
-**💡 Regra de ouro:** o número central (R$ 5,55) mostra a **direção esperada**
-— hoje, estabilidade. Mas a **precisão** dele é ilusória: o dólar pode estar em
-qualquer ponto da banda. Para decisão financeira, use a faixa: **pior caso
-razoável** (IC95 inferior) para planejar, **melhor caso** (IC95 superior) para
-otimismo, e o **centro** apenas como referência de direção.
+**📊 Cobertura IC95 (aba Calibração)**
+De cada 100 previsões passadas, **quantas acertaram** o valor real dentro do IC95?
+- **≈ 95%** → modelo calibrado ✅
+- **> 95%** → conservador (banda larga demais) ⚠️
+- **< 90%** → otimista (banda estreita demais) 🚨
+
+---
+
+**MAE** = erro médio em reais. **Viés** = se o modelo erra sempre para cima
+(>0) ou para baixo (<0). Ideal: perto de zero.
+"""
+
+def regra_de_ouro_texto(regime_label, cen, d10, vol_rec):
+    """Texto que explica o estado ATUAL, sem contradizer o card."""
+    piso   = d10["Lo95"]
+    teto   = d10["Hi95"]
+    centro = d10["Ponto"]
+
+    if regime_label in ("TENSO", "EXTREMO"):
+        abertura = (
+            f"**Hoje o mercado está {regime_label.lower()}** — os últimos dias "
+            f"tiveram variações fortes. Por isso a banda é **larga**: "
+            f"R$ {piso:.2f} a R$ {teto:.2f} em 95% dos cenários."
+        )
+        recomendacao = (
+            f"**Para planejar, use o piso (R$ {piso:.2f}) como pior caso razoável** "
+            f"e o teto (R$ {teto:.2f}) como melhor. O centro (R$ {centro:.2f}) "
+            f"indica a direção, mas a precisão dele é ilusória enquanto o mercado "
+            f"estiver agitado."
+        )
+    elif regime_label == "CALMO":
+        abertura = (
+            f"**Hoje o mercado está calmo** — as últimas semanas foram de "
+            f"tranquilidade. Por isso a banda é **estreita**: "
+            f"R$ {piso:.2f} a R$ {teto:.2f} em 95% dos cenários."
+        )
+        recomendacao = (
+            f"Ainda assim, o centro (R$ {centro:.2f}) é só uma **direção** — "
+            f"o dólar pode ficar em qualquer ponto da banda. Use o piso "
+            f"(R$ {piso:.2f}) para o pior caso e o teto (R$ {teto:.2f}) para o "
+            f"melhor."
+        )
+    else:  # NORMAL
+        abertura = (
+            f"**Hoje o mercado está em comportamento normal** — sem grandes "
+            f"sobressaltos. A banda fica em R$ {piso:.2f} a R$ {teto:.2f} "
+            f"em 95% dos cenários."
+        )
+        recomendacao = (
+            f"O centro (R$ {centro:.2f}) indica a **direção esperada**. Para "
+            f"decisão financeira, pergunte **\"qual o pior caso razoável?\"** "
+            f"(piso R$ {piso:.2f}) e **\"qual o melhor?\"** (teto R$ {teto:.2f}). "
+            f"O centro orienta; a faixa protege."
+        )
+
+    return f"""
+### 💡 Regra de ouro — lendo o resultado de hoje
+
+{abertura}
+
+{recomendacao}
+
+**Resumindo:** o número central dá a **direção**. A **banda** dá o **raio de
+manobra** — e é ela que deve guiar qualquer decisão.
 """
 
 # ============================================================
@@ -223,6 +266,10 @@ last_20, calmos, tensos_5, ratio = compute_regime(df)
 cen, vol_rec, motivo = recommend(calmos, tensos_5, vA, vB, vC)
 proj = project(last_price, last_date, vol_rec)
 
+# regime_label calculado ANTES do card, para uso no expander
+regime_label = ("TENSO" if tensos_5 >= 2
+                else ("CALMO" if calmos >= 3 else "NORMAL"))
+
 st.title("💵 USD/BRL Forecast")
 st.caption(f"Última PTAX: **R$ {last_price:.4f}** em {last_date.date()} "
            f"(defasagem {gap}d) · Modelo: vol {vol_rec*100:.3f}%/dia")
@@ -234,7 +281,7 @@ with c1:
     st.metric(
         label=f"Projeção D+10 · {d10['Data'].strftime('%d/%m')}",
         value=f"R$ {d10['Ponto']:.4f}",
-        delta=f"IC95: R$ {d10['Lo95']:.4f} – {d10['Hi95']:.4f}",
+        delta=f"IC95: R$ {d10['Lo95']:.4f} – R$ {d10['Hi95']:.4f}",
         delta_color="off",
         help="Valor central (ruído) + banda de 95% de confiança. "
              "A banda é o que importa — em 95% dos cenários o dólar cairá "
@@ -249,8 +296,6 @@ with c2:
     )
     st.caption(f"vol {vol_rec*100:.3f}%/dia")
 with c3:
-    regime_label = ("TENSO" if tensos_5 >= 2
-                    else ("CALMO" if calmos >= 3 else "NORMAL"))
     st.metric(
         "Regime", regime_label,
         help="CALMO: dias < 0,8%. NORMAL: dias 0,8–1,8%. "
@@ -259,9 +304,11 @@ with c3:
     )
     st.caption(f"σ20/σ252 = {ratio:.2f}")
 
-# ---------- Glossário expansível ----------
+# ---------- Glossário expansível (dinâmico + fixo) ----------
 with st.expander("❓ O que significa cada coisa? (clique para expandir)", expanded=False):
-    st.markdown(GLOSSARIO)
+    st.markdown(regra_de_ouro_texto(regime_label, cen, d10, vol_rec))
+    st.divider()
+    st.markdown(GLOSSARIO_FIXO)
 
 st.divider()
 
