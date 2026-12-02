@@ -6,8 +6,9 @@ import pandas as pd
 import plotly.graph_objects as go
 
 # ============================================================
-# USD/BRL Forecast v8.2 — Backtest Automático + Explicações
+# USD/BRL Forecast v8.3 — Backtest Automático + Explicações
 # Zero upload. Zero download. Calibração reconstruída.
+# v8.3: glossário sempre visível (sem expander)
 # ============================================================
 st.set_page_config(
     page_title="USD/BRL Forecast",
@@ -266,7 +267,6 @@ last_20, calmos, tensos_5, ratio = compute_regime(df)
 cen, vol_rec, motivo = recommend(calmos, tensos_5, vA, vB, vC)
 proj = project(last_price, last_date, vol_rec)
 
-# regime_label calculado ANTES do card, para uso no expander
 regime_label = ("TENSO" if tensos_5 >= 2
                 else ("CALMO" if calmos >= 3 else "NORMAL"))
 
@@ -304,12 +304,11 @@ with c3:
     )
     st.caption(f"σ20/σ252 = {ratio:.2f}")
 
-# ---------- Glossário expansível (dinâmico + fixo) ----------
-with st.expander("❓ O que significa cada coisa? (clique para expandir)", expanded=False):
-    st.markdown(regra_de_ouro_texto(regime_label, cen, d10, vol_rec))
-    st.divider()
-    st.markdown(GLOSSARIO_FIXO)
-
+# ---------- Glossário sempre visível (sem expander) ----------
+st.divider()
+st.markdown(regra_de_ouro_texto(regime_label, cen, d10, vol_rec))
+st.divider()
+st.markdown(GLOSSARIO_FIXO)
 st.divider()
 
 # ---------- Tabs ----------
