@@ -6,9 +6,9 @@ import pandas as pd
 import plotly.graph_objects as go
 
 # ============================================================
-# USD/BRL Forecast v8.3 — Backtest Automático + Explicações
+# USD/BRL Forecast v8.4 — Backtest Automático + Explicações
 # Zero upload. Zero download. Calibração reconstruída.
-# v8.3: glossário sempre visível (sem expander)
+# v8.4: nova aba "Método" com sistematização para publicação
 # ============================================================
 st.set_page_config(
     page_title="USD/BRL Forecast",
@@ -196,6 +196,100 @@ De cada 100 previsões passadas, **quantas acertaram** o valor real dentro do IC
 (>0) ou para baixo (<0). Ideal: perto de zero.
 """
 
+METODO_PUBLICACAO = """
+### 📄 Método — sistematizado para publicação
+
+Esta seção organiza o **arcabouço metodológico** do app em formato compatível
+com um *working paper* acadêmico. Não é uma nova teoria — é a aplicação
+rigorosa e auditável de métodos consolidados na literatura de previsão de
+câmbio (Meese-Rogoff 1983; Engle 1982; Gneiting-Raftery 2007).
+
+---
+
+**1. Dados**
+
+- **PTAX diário USD/BRL 2016–2026** (BCB/SGS-1, ~2.500 obs).
+- Complementado com **DXY, VIX, Brent, Fed Funds** (FRED).
+- Tratamento de outliers via MAD (Median Absolute Deviation), com winsorização
+  em 3σ para a volatilidade robusta.
+
+---
+
+**2. Modelos comparados (benchmark = random walk)**
+
+- Random walk (baseline)
+- Média histórica
+- ARIMA(1,0,0)
+- SARIMAX com Selic como exógena
+- XGBoost com features defasadas (lag 1 e lag 5)
+
+---
+
+**3. Avaliação de ponto**
+
+- **MAE** e **RMSE** (erro absoluto e quadrático)
+- **Diebold-Mariano** (benchmark = random walk) — testa se a diferença de
+  erro é estatisticamente significativa
+- **Acurácia direcional** — proporção de acertos do sinal
+
+---
+
+**4. Bandas de incerteza**
+
+Três estimadores de volatilidade:
+
+| Estimador | Método | Uso |
+|---|---|---|
+| **A — Robusta** | MAD winsorizado (21d) | Regime calmo |
+| **B — EWMA** | λ = 0,94 integral | Regime tenso |
+| **C — Híbrida** | Média geométrica A/B | Sem sinal claro |
+
+Regime classificado por magnitude de retornos: **calmo** (< 0,8%) · **normal**
+(0,8–1,8%) · **tenso** (1,8–3,0%) · **extremo** (> 3,0%). Seleção por **regra
+determinística** (não por otimização in-sample).
+
+---
+
+**5. Calibração**
+
+- **Walk-forward** com refit a cada 20 obs
+- **Cobertura empírica** de IC68 e IC95 (alvo: 68% e 95%)
+- **MAE** e **viés** por cenário e horizonte
+- **Backtest**: 60 dias × 10 horizontes = ~600 obs de avaliação
+
+O critério central **não é erro de previsão** — é **cobertura**: de cada 100
+bandas IC95 emitidas, quantas efetivamente contiveram o valor realizado?
+
+---
+
+**6. Backtest econômico**
+
+- Estratégia **contrarian** (`posição = −sign(r_{t−1})`)
+- **Custo de 5 bps** por trade
+- **Sharpe** e **drawdown** por janela de regime:
+  - Pré-pandemia (2016–2019)
+  - COVID + eleição 2022
+  - Pós-eleição, Selic alta (2022–2024)
+  - Regime atual (2024–2026)
+
+---
+
+**💡 Contribuição honesta**
+
+O trabalho **não prevê o dólar em média** — confirma random walk (Meese-Rogoff
+1983). A contribuição é:
+
+1. **Calibração auditável de bandas** em câmbio emergente, sob mudança de regime
+2. **Framework reprodutível** (código aberto, dados públicos, backtest automático)
+3. **Transparência radical** — o app publica sua própria taxa de erro
+
+Para publicação em revistas de alto impacto (AER, Econometrica), seria
+necessária **nova teoria** ou **identificação causal** — o que não é o escopo.
+Para journals de método (*IJoF*, *J. Forecasting*), a contribuição atual é
+publicável após expansão multi-moeda e testes formais de calibração
+(Kupiec, Christoffersen, Model Confidence Set).
+"""
+
 def regra_de_ouro_texto(regime_label, cen, d10, vol_rec):
     """Texto que explica o estado ATUAL, sem contradizer o card."""
     piso   = d10["Lo95"]
@@ -311,9 +405,9 @@ st.divider()
 st.markdown(GLOSSARIO_FIXO)
 st.divider()
 
-# ---------- Tabs ----------
-t1, t2, t3, t4 = st.tabs(
-    ["📈 Projeção", "🎯 Calibração", "🔍 Diagnóstico", "📊 Histórico"])
+# ---------- Tabs (agora com 5 abas) ----------
+t1, t2, t3, t4, t5 = st.tabs(
+    ["📈 Projeção", "🎯 Calibração", "🔍 Diagnóstico", "📊 Histórico", "📄 Método"])
 
 # ============================================================
 # TAB 1 — Projeção
@@ -580,6 +674,12 @@ with t4:
             f"Backtest: {len(bt['run_date'].unique())} janelas × 10 horizontes "
             f"= {len(bt)} obs."
         )
+
+# ============================================================
+# TAB 5 — Método (nova)
+# ============================================================
+with t5:
+    st.markdown(METODO_PUBLICACAO)
 
 # ============================================================
 # Rodapé
